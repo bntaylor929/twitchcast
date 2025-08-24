@@ -1,42 +1,48 @@
 <!doctype html>
 <html>
   <head>
-    <meta charset="utf-8">
-    <title>twitchcast receiver</title>
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+    <meta charset="utf-8" />
+    <title>TwitchCast Receiver</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
     <style>
-      html,body{margin:0;background:#000;height:100%;overflow:hidden}
-      /* No controls. Pure video. */
+      html, body { height: 100%; width: 100%; margin: 0; background: #000; overflow: hidden; }
+      #v { position: fixed; inset: 0; width: 100%; height: 100%; background: #000; }
     </style>
   </head>
   <body>
-    <cast-media-player id="player"></cast-media-player>
+    <!-- Real media element, no UI -->
+    <video id="v" autoplay playsinline muted></video>
     <script>
-      const ctx = cast.framework.CastReceiverContext.getInstance();
-      const playerManager = ctx.getPlayerManager();
+      const context = cast.framework.CastReceiverContext.getInstance();
+      const playerManager = context.getPlayerManager();
 
-      // Hide ALL UI overlays
-      const uiEl = document.getElementById('player');
-      uiEl.disableUi = true; // removes default overlays
+      // Bind our own <video> element to CAF (this is the key bit!)
+      const video = document.getElementById('v');
+      playerManager.setMediaElement(video);
 
-      // Make sure it's treated as LIVE so there’s no progress UI at all.
+      // Make LIVE truly live & zero-UI
       playerManager.setMessageInterceptor(
         cast.framework.messages.MessageType.LOAD,
-        async (loadRequestData) => {
-          // Force live semantics, ignore duration.
-          loadRequestData.media.streamType = cast.framework.messages.StreamType.LIVE;
-          loadRequestData.media.duration = null;
-          // Strip metadata to avoid any title banners.
-          loadRequestData.media.metadata = null;
-          return loadRequestData;
+        (req) => {
+          if (req && req.media) {
+            req.media.streamType = cast.framework.messages.StreamType.LIVE;
+            // duration undefined/null => no scrubber semantics
+            req.media.duration = null;
+            req.media.metadata = null;
+          }
+          req.autoplay = true;
+          return req;
         }
       );
 
-      // Start receiver
-      ctx.start({
-        playbackConfig: new cast.framework.PlaybackConfig(),
-        disableIdleTimeout: true,  // don’t bounce to backdrop between streams
+      // Start CAF
+      const playbackConfig = new cast.framework.PlaybackConfig();
+      // Optional: start as soon as the first segment lands
+      playbackConfig.autoResumeNumberOfSegments = 1;
+      context.start({
+        playbackConfig,
+        disableIdleTimeout: true,
       });
     </script>
   </body>
