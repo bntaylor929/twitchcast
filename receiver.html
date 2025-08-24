@@ -4,68 +4,58 @@
     <meta charset="utf-8" />
     <title>TwitchCast Receiver</title>
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <!-- CAF core -->
     <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
-    <!-- On-screen debug overlay -->
-    <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_debug_logger.js"></script>
     <style>
       html, body { height:100%; width:100%; margin:0; background:#000; overflow:hidden; }
       cast-media-player { position:fixed; inset:0; }
+      #dbg {
+        position:fixed; left:8px; bottom:8px; right:8px;
+        max-height:40%; overflow:auto; font:12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        background:rgba(0,0,0,.55); color:#9fe6ff; padding:8px 10px; border-radius:8px;
+        white-space:pre-wrap; pointer-events:none;
+      }
+      #dbg b{ color:#fff; }
     </style>
   </head>
   <body>
-    <!-- Built-in player element. The 'disableUi' attribute removes all overlays. -->
-    <cast-media-player id="player" disableUi></cast-media-player>
-
+    <!-- Built-in CAF player (no default UI) -->
+    <cast-media-player id="cmp" disableUi></cast-media-player>
+    <!-- Our own always-on debug pad -->
+    <div id="dbg"></div>
     <script>
-      // Enable on-screen logs (press remote's play/pause 7x to toggle overlay if it hides).
-      const logger = cast.debug.CastDebugLogger.getInstance();
-      logger.setEnabled(true);
-      logger.showDebugLogs(true);
-      logger.loggerLevelByTags = {
-        player: cast.debug.LoggerLevel.DEBUG,
-        media: cast.debug.LoggerLevel.DEBUG,
-      };
+      const log = (...a)=>{ const el = document.getElementById('dbg'); el.textContent += a.join(' ') + "\n"; el.scrollTop = el.scrollHeight; console.log(...a); };
 
       const context = cast.framework.CastReceiverContext.getInstance();
-      const playerManager = context.getPlayerManager();
+      const pm = context.getPlayerManager();
+      log('Receiver boot');
 
-      // Make sure LIVE behaves like a live stream and remove any metadata banners.
-      playerManager.setMessageInterceptor(
-        cast.framework.messages.MessageType.LOAD,
-        (req) => {
-          if (req && req.media) {
-            req.media.streamType = cast.framework.messages.StreamType.LIVE;
-            req.media.duration = null;
-            req.media.metadata = null;
-            // In case sender uses a non-HLS contentType by accident, fall back to HLS.
-            if (!req.media.contentType || /mpegurl/i.test(req.media.contentType) === false) {
-              req.media.contentType = 'application/x-mpegURL';
-            }
+      pm.setMessageInterceptor(cast.framework.messages.MessageType.LOAD, (req) => {
+        log('LOAD received');
+        if (req && req.media) {
+          // Force LIVE semantics and HLS MIME to be safe
+          req.media.streamType = cast.framework.messages.StreamType.LIVE;
+          req.media.duration = null;
+          if (!req.media.contentType || !/mpegurl/i.test(req.media.contentType)) {
+            req.media.contentType = 'application/x-mpegURL';
           }
-          req.autoplay = true;
-          return req;
+          const cid = (req.media.contentId||'').toString();
+          log('contentId:', cid.startsWith('https:') ? cid : ('[NOT HTTPS] ' + cid));
         }
-      );
-
-      // Helpful event logs if something goes wrong
-      playerManager.addEventListener(cast.framework.events.EventType.ERROR, (e) => {
-        logger.error('PLAYER_ERROR', e && (e.detailedErrorCode || e.reason || JSON.stringify(e)));
-      });
-      playerManager.addEventListener(cast.framework.events.EventType.MEDIA_STATUS, (e) => {
-        logger.info('MEDIA_STATUS', JSON.stringify(e.mediaStatus));
-      });
-      playerManager.addEventListener(cast.framework.events.EventType.PLAYER_LOAD_COMPLETE, () => {
-        logger.info('PLAYER_LOAD_COMPLETE');
+        req.autoplay = true;
+        return req;
       });
 
-      // Fire it up
+      pm.addEventListener(cast.framework.events.EventType.PLAYER_LOAD_COMPLETE, () => log('PLAYER_LOAD_COMPLETE'));
+      pm.addEventListener(cast.framework.events.EventType.MEDIA_STATUS, (e) => log('MEDIA_STATUS', JSON.stringify(e.mediaStatus)));
+      pm.addEventListener(cast.framework.events.EventType.ERROR, (e) => {
+        log('PLAYER_ERROR', JSON.stringify({
+          code: e && e.detailedErrorCode, reason: e && e.reason
+        }));
+      });
+
       const playbackConfig = new cast.framework.PlaybackConfig();
       playbackConfig.autoResumeNumberOfSegments = 1;
-      context.start({
-        playbackConfig,
-        disableIdleTimeout: true,
-      });
+      context.start({ playbackConfig, disableIdleTimeout: true });
     </script>
   </body>
 </html>
